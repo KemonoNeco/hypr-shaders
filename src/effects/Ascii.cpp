@@ -449,9 +449,11 @@ class CAsciiEffect : public IEffect {
         // is that every shaded window keeps the theme's dark background.
         auto& lv    = m_levels[f.key];
         lv.lastUsed = f.time;
-        if (m_autoLevels || (m_autoInvert && m_invert < 0.5F))
+        // off-screen renders (toplevel export, screencopy) see the window without what's
+        // normally behind it; measuring those would yank the on-screen tone around
+        if (f.measure && (m_autoLevels || (m_autoInvert && m_invert < 0.5F)))
             updateLevels(lv, f, dw, dh);
-        const bool invert = m_invert >= 0.5F || (m_autoInvert && lv.inverted);
+        const float invert = m_invert >= 0.5F ? 1.F : (m_autoInvert ? lv.invertAmt : 0.F);
         collectGarbage(f.time);
 
         const auto gl = rollGlitch(fps() > 0 ? m_glitch : 0.F, f.key, (int64_t)tick, (int)g.cells.x, (int)g.cells.y, (float)g.cell.y);
@@ -491,7 +493,7 @@ class CAsciiEffect : public IEffect {
         p.set1f("uContrast", m_contrast);
         p.set1f("uBrightness", m_brightness);
         p.set1f("uGamma", m_gamma);
-        p.set1f("uInvert", invert ? 1.F : 0.F);
+        p.set1f("uInvert", invert);
         p.set1f("uSharpen", m_sharpen);
         p.setfv("uScramble", gl.scramble.data(), 4);
         p.setfv("uDrop", gl.drop.data(), 4);
@@ -528,6 +530,8 @@ class CAsciiEffect : public IEffect {
         int                    w = 0, h = 0; // size of the pending readback, texels
         std::array<float, 256> curve{}, target{};
         bool                   hasCurve = false, hasTarget = false, inverted = false;
+        float                  invertAmt   = 0; // eased toward inverted, so a flip fades instead of flashing
+        int                    invertVotes = 0; // consecutive readbacks disagreeing with inverted
         bool                   selfRedraw = false; // this render was one we asked for
         double                 lastUsed   = 0;
     };
@@ -586,6 +590,11 @@ class CAsciiEffect : public IEffect {
             easing      = maxDiff > 0.5F / 255.F;
             uploadCurve(lv);
         }
+        const float invTarget = lv.inverted ? 1.F : 0.F;
+        if (lv.invertAmt != invTarget) {
+            lv.invertAmt = std::abs(invTarget - lv.invertAmt) <= 0.12F ? invTarget : lv.invertAmt + std::copysign(0.12F, invTarget - lv.invertAmt);
+            easing       = true;
+        }
 
         if (easing || changed || pending) {
             f.wantsRedraw = true;
@@ -623,13 +632,27 @@ class CAsciiEffect : public IEffect {
         // light background (mean of the outer ring of cells): invert so it stays dark, with
         // hysteresis so a page scrolling past doesn't flicker
         border /= std::max(borderN, 1);
-        const bool inverted = lv.inverted ? border > 0.5F : border > 0.7F;
+        // A flip also needs a few readbacks in a row: one bright frame (a wallpaper flash, an
+        // export render without the backdrop) must not invert the whole window.
+        const bool want    = lv.inverted ? border > 0.5F : border > 0.7F;
+        bool       inverted = lv.inverted;
+        if (!lv.hasTarget) {
+            inverted     = want;
+            lv.invertAmt = want ? 1.F : 0.F;
+        } else if (want != lv.inverted) {
+            if (++lv.invertVotes >= 3) {
+                inverted        = want;
+                lv.invertVotes  = 0;
+            }
+        } else
+            lv.invertVotes = 0;
 
         const auto target  = levelCurve(lum, m_equalize);
         float      maxDiff = 0;
         for (int i = 0; i < 256; ++i)
             maxDiff = std::max(maxDiff, std::abs(target[i] - lv.target[i]));
-        const bool changed = !lv.hasTarget || maxDiff > 1.F / 255.F || inverted != lv.inverted;
+        // a pending vote counts as a change so the next readback is queued to confirm it
+        const bool changed = !lv.hasTarget || maxDiff > 1.F / 255.F || inverted != lv.inverted || lv.invertVotes > 0;
         lv.target          = target;
         lv.hasTarget       = true;
         lv.inverted        = inverted;

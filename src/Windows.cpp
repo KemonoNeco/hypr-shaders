@@ -247,6 +247,7 @@ std::vector<UP<IPassElement>> CShaderPassElement::draw(Render::CRenderContext& c
         f.mode            = m_data.mode;
         f.box             = toFB(box, mon);
         f.fbSize          = fb->m_size.x > 0 ? fb->m_size : mon->m_pixelSize;
+        f.measure         = f.fbSize == mon->m_pixelSize;
         f.srcTex          = tex->m_texID;
         f.srcFBO          = glfb->getFBID();
         f.scale           = mon->m_scale;
