@@ -61,6 +61,8 @@ namespace hs {
 
     // shared unit quad VAO (attribute 0 = vec2 0..1)
     GLuint quadVAO();
+    // shared sampler for layer-surface masks: linear, clamped, no mipmaps
+    GLuint maskSampler();
     void   destroyShared();
 
     // Draws the quad into (0,0,w,h) of a scratch target. Program must already be in use.

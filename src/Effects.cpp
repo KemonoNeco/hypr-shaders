@@ -154,6 +154,13 @@ void hs::finalPass(const SFrame& f, CProgram& prog) {
     if (f.maskTex) {
         glActiveTexture(GL_TEXTURE3); // units 0-2 are the effects', 0-3 restored by SGLGuard
         glBindTexture(GL_TEXTURE_2D, f.maskTex);
+        // The mask is the layer surface's texture, sampled *before* Hyprland draws that
+        // surface. A texture for a buffer the client just allocated still has GL's default
+        // mipmap min filter (Hyprland sets its filters when it draws it), so it is incomplete,
+        // samples as alpha 1, and the backdrop covers the whole layer box (a full-screen
+        // flash for full-screen panel surfaces). Our own sampler object overrides that
+        // without touching the texture's state, which Hyprland caches.
+        glBindSampler(3, maskSampler());
         prog.set1i("hsMask", 3);
         glActiveTexture(GL_TEXTURE0);
     }
@@ -164,6 +171,8 @@ void hs::finalPass(const SFrame& f, CProgram& prog) {
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     });
     Render::GL::g_pHyprOpenGL->scissor(renderCtx(), (const pixman_box32*)nullptr);
+    if (f.maskTex)
+        glBindSampler(3, 0);
 }
 
 static std::unique_ptr<CProgram> g_copyProg;

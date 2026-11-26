@@ -181,7 +181,7 @@ void hs::destroyScratch(SScratch& s) {
     s = {};
 }
 
-static GLuint g_quadVAO = 0, g_quadVBO = 0;
+static GLuint g_quadVAO = 0, g_quadVBO = 0, g_maskSampler = 0;
 
 GLuint hs::quadVAO() {
     if (g_quadVAO)
@@ -206,7 +206,21 @@ GLuint hs::quadVAO() {
     return g_quadVAO;
 }
 
+GLuint hs::maskSampler() {
+    if (g_maskSampler)
+        return g_maskSampler;
+    glGenSamplers(1, &g_maskSampler);
+    glSamplerParameteri(g_maskSampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glSamplerParameteri(g_maskSampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glSamplerParameteri(g_maskSampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glSamplerParameteri(g_maskSampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    return g_maskSampler;
+}
+
 void hs::destroyShared() {
+    if (g_maskSampler)
+        glDeleteSamplers(1, &g_maskSampler);
+    g_maskSampler = 0;
     if (g_quadVBO)
         glDeleteBuffers(1, &g_quadVBO);
     if (g_quadVAO)
